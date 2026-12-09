@@ -45,7 +45,7 @@ fn full_run_with_gap_is_valid() {
     let input = job_dir();
     let out = tempfile::tempdir().unwrap();
     let p = params(3.0, vec![0.0, 180.0], 42);
-    let outlines = nest_core::dxf_out::OutputOptions { outlines: true };
+    let outlines = nest_core::dxf_out::OutputOptions { outlines: true, title: None };
     let job = nest_core::run_with_fillers(input.path(), &[], out.path(), &ImportOptions::default(), &p, &outlines).unwrap();
 
     assert!(job.valid(), "{}", job.validations[0]);

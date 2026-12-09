@@ -95,23 +95,30 @@ pub fn run_with_fillers(
 
     fs::create_dir_all(out_dir).with_context(|| format!("{}: cannot create directory", out_dir.display()))?;
     let mut sheet_files = Vec::new();
+    let n_sheets = outcome.result.sheets.len();
     for (i, sheet) in outcome.result.sheets.iter().enumerate() {
-        let path = out_dir.join(format!("sheet_{}.dxf", i + 1));
-        dxf_out::write_sheet(&path, &demands, sheet, output)?;
+        let path = out_dir.join(format!("{}.dxf", output.sheet_stem(i + 1)));
+        dxf_out::write_sheet(&path, &demands, sheet, output, i + 1, n_sheets)?;
         dxf_out::write_svg(&path.with_extension("svg"), &demands, sheet)?;
         sheet_files.push(path);
     }
     let report = report::render(&demands, params, &outcome, &validations);
     let report_path = out_dir.join("report.txt");
     fs::write(&report_path, &report).with_context(|| format!("{}: cannot write", report_path.display()))?;
-    write_overview(&out_dir.join("index.html"), &outcome, &validations, &report)?;
+    write_overview(&out_dir.join("index.html"), &outcome, &validations, &report, output)?;
 
     Ok(JobOutput { demands, outcome, validations, report, sheet_files })
 }
 
 /// A page showing all sheet previews one under another and the report below them, to look through
 /// a whole job at once.
-fn write_overview(path: &Path, outcome: &NestOutcome, validations: &[Validation], report: &str) -> Result<()> {
+fn write_overview(
+    path: &Path,
+    outcome: &NestOutcome,
+    validations: &[Validation],
+    report: &str,
+    output: &dxf_out::OutputOptions,
+) -> Result<()> {
     use std::fmt::Write as _;
     let mut h = String::from(
         "<!doctype html><meta charset='utf-8'><title>Nesting</title>\
@@ -129,7 +136,7 @@ fn write_overview(path: &Path, outcome: &NestOutcome, validations: &[Validation]
             s.length,
             if ok { "" } else { " — VALIDATION FAILED" },
             // Inline the preview so the page is a single self-contained file.
-            fs::read_to_string(path.with_file_name(format!("sheet_{}.svg", i + 1)))
+            fs::read_to_string(path.with_file_name(format!("{}.svg", output.sheet_stem(i + 1))))
                 .unwrap_or_default()
                 .replacen("<svg ", "<svg style='width:100%;height:auto' ", 1)
         );

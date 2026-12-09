@@ -149,6 +149,7 @@ contour and everything inside) and appear as `<name>_L` in the layout and the re
 | `--min-strip` | 150 | a free strip on top, or free space open to the right end, at least this wide, mm, is reusable; 0 = off |
 | `--strip-ratio` | 2 | fabric saved at the end is worth this many times the same area of free strip or space at the right end |
 | `--fillers` | – | folder of filler parts for free space; may be repeated |
+| `--title` | – | job title (model, version, size, set, e.g. `tayran8 ver8.1 26.5 ribs`): sheet files `<title>_sheet<N>.dxf` and the title with the sheet number as large text on layer `TITLE` (blue, ACI 5) below each sheet; white is cut, green drawn with a marker, `SHEET` (grey) the sheet outline for reference |
 | `--outlines` | – | sheet DXF with traced contours and large name labels instead of the source drawings as blocks (for checking layouts) |
 | `--strategy` | balanced | how parts are distributed over sheets: `balanced` or `greedy` |
 | `--drafts` | 0 | quick drafts (1/10 of the time limit each) that decide which parts go on which sheet; the best one is polished with the full time limit per sheet. 0 = off |

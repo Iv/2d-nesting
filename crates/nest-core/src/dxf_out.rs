@@ -17,15 +17,38 @@ use std::path::{Path, PathBuf};
 pub const LAYER_SHEET: &str = "SHEET";
 pub const LAYER_PARTS: &str = "PARTS";
 pub const LAYER_LABELS: &str = "LABELS";
+/// The job's title (`--title`): large text below the sheet, its own layer and colour (blue, ACI 5): white is cut,
+/// green is drawn with a marker, SHEET (grey) is the sheet outline for reference.
+pub const LAYER_TITLE: &str = "TITLE";
 
 /// How sheets are written.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct OutputOptions {
     /// Traced contours and large name labels instead of the source drawings as blocks.
     pub outlines: bool,
+    /// The job's title (model, version, size, set): in the sheet file names (`<title>_sheet<N>.dxf`) and as
+    /// large text on layer TITLE below each sheet, with the sheet number.
+    pub title: Option<String>,
 }
 
-pub fn write_sheet(path: &Path, demands: &[Demand], sheet: &Sheet, opts: &OutputOptions) -> Result<()> {
+impl OutputOptions {
+    /// The file stem of sheet `n` (1-based): `sheet_<n>`, or `<title>_sheet<n>` with spaces as underscores.
+    pub fn sheet_stem(&self, n: usize) -> String {
+        match &self.title {
+            Some(t) => format!("{}_sheet{}", t.trim().replace(char::is_whitespace, "_"), n),
+            None => format!("sheet_{n}"),
+        }
+    }
+}
+
+pub fn write_sheet(
+    path: &Path,
+    demands: &[Demand],
+    sheet: &Sheet,
+    opts: &OutputOptions,
+    sheet_no: usize,
+    sheets: usize,
+) -> Result<()> {
     let mut d = Drawing::new();
     d.header.version = AcadVersion::R2000;
     d.header.default_drawing_units = Units::Millimeters;
@@ -42,6 +65,21 @@ pub fn write_sheet(path: &Path, demands: &[Demand], sheet: &Sheet, opts: &Output
         Pt::new(0.0, sheet.width),
     ];
     d.add_entity(polyline(&rect, LAYER_SHEET));
+    if let Some(t) = &opts.title {
+        d.add_layer(Layer { name: LAYER_TITLE.into(), color: Color::from_index(5), ..Default::default() });
+        let height = 100.0;
+        let at = Point::new(0.0, -1.6 * height, 0.0);
+        let text = Text {
+            location: at.clone(),
+            second_alignment_point: at,
+            text_height: height,
+            value: format!("{}   sheet {} / {}", t.trim(), sheet_no, sheets),
+            ..Default::default()
+        };
+        let mut e = Entity::new(EntityType::Text(text));
+        e.common.layer = LAYER_TITLE.into();
+        d.add_entity(e);
+    }
 
     let mut blocks = Blocks::default();
     for p in &sheet.placements {

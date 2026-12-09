@@ -105,6 +105,11 @@ struct RunArgs {
     #[arg(long)]
     outlines: bool,
 
+    /// Title of the job (model, version, size, set, e.g. "tayran8 ver8.1 26.5 ribs"): sheet files
+    /// <title>_sheet<N>.dxf and the title as large text on layer TITLE (blue) below each sheet
+    #[arg(long)]
+    title: Option<String>,
+
     /// Output folder (sheet_N.dxf, report.txt, steps/); default runs/<input name>_<date>_<time>
     #[arg(short, long)]
     out: Option<PathBuf>,
@@ -354,7 +359,7 @@ fn run(cli: RunArgs) -> Result<bool> {
         &out_dir,
         &import,
         &params,
-        &nest_core::dxf_out::OutputOptions { outlines: cli.outlines },
+        &nest_core::dxf_out::OutputOptions { outlines: cli.outlines, title: cli.title.clone() },
     )?;
     println!("{}", out.report);
     for f in &out.sheet_files {
