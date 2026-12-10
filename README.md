@@ -151,7 +151,7 @@ contour and everything inside) and appear as `<name>_L` in the layout and the re
 | `--fillers` | – | folder of filler parts for free space; may be repeated |
 | `--title` | – | job title (model, version, size, set, e.g. `tayran8 ver8.1 26.5 ribs`): sheet files `<title>_sheet<N>.dxf` and the title with the sheet number as large text on layer `TITLE` (blue, ACI 5) below each sheet; white is cut, green drawn with a marker, `SHEET` (grey) the sheet outline for reference |
 | `--outlines` | – | sheet DXF with traced contours and large name labels instead of the source drawings as blocks (for checking layouts) |
-| `--strategy` | balanced | how parts are distributed over sheets: `balanced` or `greedy` |
+| `--strategy` | balanced | how parts are distributed over sheets: `balanced`, `greedy` or `rows` (panels in rows, no solver) |
 | `--drafts` | 0 | quick drafts (1/10 of the time limit each) that decide which parts go on which sheet; the best one is polished with the full time limit per sheet. 0 = off |
 | `-t, --time-limit` | 60 | search time per sheet, s |
 | `-i, --iterations` | – | iteration budget per sheet instead of time (reproducible) |
@@ -201,6 +201,24 @@ utilisation is parts area / (sheet width × sum of the used lengths).
 2. Otherwise the parts lying entirely within the sheet length make a starting sheet, which is grown
    by adding remaining parts one at a time (largest first) while a short run still fits.
 3. The sheet is compacted and the rest goes on to the next sheet.
+
+`--strategy rows` is for panels and does not use the solver. The solver only shortens the strip, so a
+dense layout of long panels and short trapezoids tends to have its short parts as islands between
+rows of long ones (a row of small parts in the middle of the sheet, with holes). With `rows`:
+
+1. Parts are lined up in rows along the sheet, longest first: each is put after the row's end and
+   slid back against it, turned 0° or 180° (whichever ends the row sooner, so slanted ends
+   interlock). A part goes into the first row it still fits.
+2. Rows go onto sheets, tallest first, the fullest rows at the bottom of each sheet; then the parts
+   slide left and down (final compaction).
+3. A sheet with spare width, typically the last one, is laid out again in shorter rows stacked up.
+4. The parts of the last sheet are put into free space of the other sheets (row ends, the band
+   along the top) where they fit, without moving anything; the rest is laid out in rows again.
+5. Many part orders are tried (random around longest-first) in 8 rounds; the layout with the fewest
+   sheets and least fabric wins. `--time-limit` is the total time here, not per sheet.
+
+Long parts stay at 0° or 180° (`--rotation-tolerance` is used only when placing parts into free
+space in step 4). The free strip re-nesting pass is skipped, it would mix the rows up again.
 
 `--time-limit` is the budget per sheet, shared by the runs for that sheet.
 Parts that fit the sheet at no allowed angle are reported as unplaced.

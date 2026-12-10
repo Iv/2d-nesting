@@ -37,6 +37,9 @@ pub enum Strategy {
     Balanced,
     /// Fill one sheet at a time from a strip of all remaining parts.
     Greedy,
+    /// Rows of parts along the sheet, without the solver (see [`crate::rows`]): long panels in
+    /// tight rows, short ones at row ends or in a row along the top. Parts stay at 0° or 180°.
+    Rows,
 }
 
 /// When to stop the search.
@@ -253,6 +256,8 @@ const MAX_DENSITY: f64 = 0.92;
 /// Density used to estimate the sheet count, how much to move out of an overfull sheet and the
 /// length a part takes up on some sheet.
 const TARGET_DENSITY: f64 = 0.85;
+/// Rounds of the rows strategy, each with an equal share of the budget.
+const ROWS_ROUNDS: u32 = 8;
 /// A draft gets this fraction (1/n) of the per-sheet budget, see [`NestParams::drafts`].
 const DRAFT_SHARE: u32 = 10;
 
@@ -360,7 +365,44 @@ pub fn nest_observed(demands: &[Demand], params: &NestParams, observer: &mut dyn
         observer(&Step { sheet, kind, placements: pl.to_vec(), used_length: len_of(pl), fits: fits(pl) });
     };
 
-    let mut sheets = if params.drafts == 0 {
+    let mut sheets = if params.strategy == Strategy::Rows {
+        let counts: Vec<usize> =
+            (0..demands.len()).map(|i| if prep.items[i].is_some() && !demands[i].filler { demands[i].qty } else { 0 }).collect();
+        // Several rounds, each: rows, then the parts of the last sheet into free space of the
+        // others (row ends, the band along the top) without moving anything, the rest in rows again.
+        let budget = params.budget.share(1, ROWS_ROUNDS);
+        let mut best: Option<((usize, f64), Vec<Sheet>)> = None;
+        for _ in 0..ROWS_ROUNDS {
+            let mut sheets = crate::rows::make_sheets(demands, &counts, params, budget, next_seed())?;
+            if sheets.len() > 1 {
+                let last = sheets.pop().expect("more than one sheet");
+                let mut left = vec![0usize; demands.len()];
+                for p in &last.placements {
+                    left[p.part] += 1;
+                }
+                let before = left.iter().sum::<usize>();
+                for sheet in sheets.iter_mut() {
+                    let added = prep.insert_fillers(&sheet.placements, &mut left, params, sheet.used_length, next_seed())?;
+                    sheet.placements.extend(added);
+                }
+                if left.iter().sum::<usize>() == before {
+                    sheets.push(last);
+                } else {
+                    sheets.extend(crate::rows::make_sheets(demands, &left, params, budget.share(1, 4), next_seed())?);
+                }
+            }
+            let score = (sheets.len(), sheets.iter().map(|s| sheet_cost(&s.placements)).sum::<f64>());
+            info!("rows: {} sheets, {:.1} mm", score.0, score.1);
+            if best.as_ref().is_none_or(|b| score.0 < b.0.0 || (score.0 == b.0.0 && score.1 < b.0.1 - eps)) {
+                best = Some((score, sheets));
+            }
+        }
+        let sheets = best.expect("at least one round").1;
+        for (n, sh) in sheets.iter().enumerate() {
+            report(n + 1, "rows".into(), &sh.placements);
+        }
+        sheets
+    } else if params.drafts == 0 {
         make_sheets(demands, params, &prep, &mut next_seed, &mut report)?
     } else {
         // Quick drafts decide which parts go on which sheet; the best one is then polished, each
@@ -393,7 +435,8 @@ pub fn nest_observed(demands: &[Demand], params: &NestParams, observer: &mut dyn
 
     // A free band along the top is reusable fabric: every sheet with spare length is nested again
     // into narrower strips, and kept that way if it then consumes less fabric (tilt included).
-    if params.min_strip > 0.0 {
+    // Rows keep their order: the solver would mix them up again.
+    if params.min_strip > 0.0 && params.strategy != Strategy::Rows {
         let cost = sheet_cost;
         for (n, sheet) in sheets.iter_mut().enumerate() {
             let parts: f64 = sheet.placements.iter().map(|p| area(p.part)).sum();

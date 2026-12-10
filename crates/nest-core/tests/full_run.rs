@@ -154,6 +154,44 @@ fn panel_job() -> tempfile::TempDir {
 }
 
 #[test]
+fn rows_line_panels_up_along_the_sheet() {
+    use nest_core::solver::Strategy;
+    let dir = tempfile::tempdir().unwrap();
+    let mm = dxf::enums::Units::Millimeters;
+    let trapezoid = |l: f64, h: f64, a: f64, b: f64| lwpoly(&[(0.0, 0.0), (l, 0.0), (l - a, h), (b, h)], &[], true);
+    // Long panels, two to a row, and short ones that belong at the row ends.
+    save(dir.path(), "topb1", mm, vec![on("CUT", trapezoid(2100.0, 330.0, 40.0, 20.0))]);
+    save(dir.path(), "topb2", mm, vec![on("CUT", trapezoid(2050.0, 335.0, 30.0, 30.0))]);
+    save(dir.path(), "topc1", mm, vec![on("CUT", trapezoid(1400.0, 280.0, 200.0, 0.0))]);
+    save(dir.path(), "topc2", mm, vec![on("CUT", trapezoid(700.0, 200.0, 150.0, 0.0))]);
+    fs::write(dir.path().join("parts.toml"), "grain = true\n[parts]\ntopb1 = { qty = 2, left = 2 }\ntopb2 = { qty = 2, left = 2 }\ntopc1 = { qty = 1, left = 1 }\ntopc2 = { qty = 1, left = 1 }\n").unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let p = NestParams { strategy: Strategy::Rows, ..params(3.0, vec![0.0, 90.0, 180.0, 270.0], 4) };
+    let job = nest_core::run(dir.path(), out.path(), &ImportOptions::default(), &p).unwrap();
+    assert!(job.valid(), "{}", job.report);
+    let r = &job.outcome.result;
+    assert!(r.unplaced.is_empty());
+    // 12 parts, four rows of two long panels plus the short ones: one sheet.
+    assert_eq!(r.sheets.len(), 1, "{}", job.report);
+    let sheet = &r.sheets[0];
+    assert_eq!(sheet.placements.len(), 12);
+    // Long panels lie straight, in rows from the left edge.
+    for pl in &sheet.placements {
+        let name = &job.demands[pl.part].part.name;
+        if name.starts_with("topb") {
+            assert!([0.0, 180.0].contains(&pl.transform.rotation_deg), "{name} at {}", pl.transform.rotation_deg);
+        }
+    }
+    let lefts = sheet
+        .placements
+        .iter()
+        .filter(|pl| job.demands[pl.part].part.name.starts_with("topb"))
+        .filter(|pl| job.demands[pl.part].part.shape.transformed(&pl.transform).bbox().min.x < 1.0)
+        .count();
+    assert_eq!(lefts, 4, "one long panel at the start of every row");
+}
+
+#[test]
 fn left_copies_are_mirrored() {
     let input = panel_job();
     let demands = nest_core::manifest::load_job(input.path(), &ImportOptions::default()).unwrap();

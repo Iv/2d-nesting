@@ -46,7 +46,7 @@ pub fn slide(demands: &[Demand], placements: &mut [Placement], gap: f64) -> bool
 }
 
 #[derive(Clone, Copy)]
-enum Axis {
+pub(crate) enum Axis {
     X,
     Y,
 }
@@ -74,7 +74,7 @@ impl Axis {
 }
 
 /// How far part `i` can slide towards the origin along `axis`.
-fn free_run(rings: &[Ring], i: usize, axis: Axis, gap: f64) -> f64 {
+pub(crate) fn free_run(rings: &[Ring], i: usize, axis: Axis, gap: f64) -> f64 {
     let me = &rings[i];
     let bb = BBox::of(me.iter().copied());
     let (lo_v, hi_v) = {

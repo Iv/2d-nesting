@@ -36,6 +36,9 @@ enum StrategyArg {
     Balanced,
     /// Fill one sheet at a time from a strip of all remaining parts
     Greedy,
+    /// Rows along the sheet without the solver: long panels in tight rows, short ones at row ends
+    /// or along the top; parts at 0° or 180° only. The time limit bounds the orders tried (in total)
+    Rows,
 }
 
 #[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
@@ -337,6 +340,7 @@ fn run(cli: RunArgs) -> Result<bool> {
         strategy: match cli.strategy {
             StrategyArg::Balanced => nest_core::solver::Strategy::Balanced,
             StrategyArg::Greedy => nest_core::solver::Strategy::Greedy,
+            StrategyArg::Rows => nest_core::solver::Strategy::Rows,
         },
         drafts: cli.drafts,
         seed: cli.seed,

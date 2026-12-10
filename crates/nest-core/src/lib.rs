@@ -9,6 +9,7 @@ pub mod extract;
 pub mod geom;
 pub mod manifest;
 pub mod report;
+pub mod rows;
 pub mod solver;
 pub mod validate;
 
