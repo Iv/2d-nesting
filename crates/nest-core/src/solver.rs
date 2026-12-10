@@ -185,55 +185,129 @@ impl NestParams {
     }
 
     /// Fabric a sheet consumes, as length of the full width: the used length, less the reusable
-    /// band along the top, valued at 1/`strip_ratio` of fabric saved at the end of the sheet.
+    /// free space (see [`NestParams::reusable_free`]), valued at 1/`strip_ratio` of fabric saved at
+    /// the end of the sheet.
     pub fn consumed(&self, demands: &[Demand], placements: &[Placement], used_length: f64) -> f64 {
-        let free = self.top_strip(demands, placements) * used_length + self.right_pocket(demands, placements, used_length);
-        used_length - free / self.width / self.strip_ratio.max(1.0)
+        used_length - self.reusable_free(demands, placements, used_length) / self.width / self.strip_ratio.max(1.0)
     }
 
-    /// Free area (mm²) open to the right end of a sheet, below the top strip: wherever bands across
-    /// the sheet end at least `min_strip` short of the used length, over a stretch at least
-    /// `min_strip` tall. A laser cut can follow the parts there, and the fabric takes parts of other
-    /// jobs; a hole between parts cannot. Like the top strip it is worth 1/`strip_ratio` of length.
-    pub fn right_pocket(&self, demands: &[Demand], placements: &[Placement], used_length: f64) -> f64 {
-        /// Height of the bands the sheet is scanned in, mm.
-        const BAND: f64 = 5.0;
-        if self.min_strip <= 0.0 || placements.is_empty() {
+    /// Free area (mm²) of a sheet, within its used length, that is reusable: open to the top edge
+    /// or to the right end (the laser cut can follow the parts there, and the fabric takes parts of
+    /// other jobs), counting only places that take a `min_strip` × `min_strip` square. A hole among
+    /// the parts, or a strip narrower than that, is waste. Measured on a 10 mm grid.
+    pub fn reusable_free(&self, demands: &[Demand], placements: &[Placement], used_length: f64) -> f64 {
+        /// Grid cell, mm.
+        const CELL: f64 = 10.0;
+        if self.min_strip <= 0.0 || placements.is_empty() || used_length <= 0.0 {
             return 0.0;
         }
-        let top = self.width - self.top_strip(demands, placements);
-        let n = (top / BAND).ceil() as usize;
-        // Rightmost part boundary in each band.
-        let mut right = vec![0.0f64; n];
-        for p in placements {
-            let ring = demands[p.part].part.shape.transformed(&p.transform).outer;
-            for i in 0..ring.len() {
-                let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
-                let (lo, hi) = (a.y.min(b.y).max(0.0), a.y.max(b.y).min(top));
-                if lo > hi {
-                    continue;
+        let nx = (used_length / CELL).ceil() as usize;
+        let ny = (self.width / CELL).ceil() as usize;
+        // Occupied cells: cell centres inside a part (even-odd scan of each row).
+        let mut busy = vec![false; nx * ny];
+        let rings: Vec<_> = placements.iter().map(|p| demands[p.part].part.shape.transformed(&p.transform).outer).collect();
+        let mut xs: Vec<f64> = Vec::new();
+        for j in 0..ny {
+            let y = (j as f64 + 0.5) * CELL;
+            for ring in &rings {
+                xs.clear();
+                for k in 0..ring.len() {
+                    let (a, b) = (ring[k], ring[(k + 1) % ring.len()]);
+                    if (a.y > y) != (b.y > y) {
+                        xs.push(a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y));
+                    }
                 }
-                let x_at = |y: f64| if (b.y - a.y).abs() < 1e-12 { a.x.max(b.x) } else { a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y) };
-                // Bands the edge passes through; touching a band's boundary does not count.
-                let end = ((hi / BAND).ceil() as usize).min(n);
-                for (k, r) in right.iter_mut().enumerate().take(end).skip((lo / BAND) as usize) {
-                    let (y0, y1) = ((k as f64 * BAND).max(lo), ((k + 1) as f64 * BAND).min(hi));
-                    *r = r.max(x_at(y0)).max(x_at(y1));
+                xs.sort_by(f64::total_cmp);
+                for pair in xs.chunks(2) {
+                    if let [x0, x1] = *pair {
+                        let i0 = ((x0 / CELL - 0.5).ceil().max(0.0)) as usize;
+                        let i1 = ((x1 / CELL - 0.5).floor()).min(nx as f64 - 1.0);
+                        if i1 >= 0.0 {
+                            for i in i0..=(i1 as usize) {
+                                busy[j * nx + i] = true;
+                            }
+                        }
+                    }
                 }
             }
         }
-        let (mut area, mut run_h, mut run_a) = (0.0, 0.0, 0.0);
-        for k in 0..=n {
-            let h = (top - k as f64 * BAND).min(BAND);
-            let gap = if k < n { used_length - right[k] } else { 0.0 };
-            if gap >= self.min_strip {
-                run_h += h;
-                run_a += gap * h;
-            } else {
-                if run_h >= self.min_strip - 1e-6 {
-                    area += run_a;
+        // Free cells covered by some all-free k × k square: narrow gaps between parts drop out, so
+        // they cannot connect a hole to the edges.
+        let k = ((self.min_strip / CELL).round() as usize).max(1);
+        if k > nx || k > ny {
+            return 0.0;
+        }
+        let at = |sum: &Vec<u32>, i: usize, j: usize| sum[j * (nx + 1) + i];
+        let mut sum = vec![0u32; (nx + 1) * (ny + 1)];
+        for j in 0..ny {
+            for i in 0..nx {
+                sum[(j + 1) * (nx + 1) + i + 1] =
+                    u32::from(!busy[j * nx + i]) + at(&sum, i, j + 1) + at(&sum, i + 1, j) - at(&sum, i, j);
+            }
+        }
+        let mut cover = vec![0i32; (nx + 1) * (ny + 1)];
+        let full = (k * k) as u32;
+        for j in 0..=ny - k {
+            for i in 0..=nx - k {
+                if at(&sum, i + k, j + k) + at(&sum, i, j) - at(&sum, i + k, j) - at(&sum, i, j + k) == full {
+                    cover[j * (nx + 1) + i] += 1;
+                    cover[j * (nx + 1) + i + k] -= 1;
+                    cover[(j + k) * (nx + 1) + i] -= 1;
+                    cover[(j + k) * (nx + 1) + i + k] += 1;
                 }
-                (run_h, run_a) = (0.0, 0.0);
+            }
+        }
+        for j in 0..=ny {
+            for i in 0..=nx {
+                let mut v = cover[j * (nx + 1) + i];
+                if i > 0 {
+                    v += cover[j * (nx + 1) + i - 1];
+                }
+                if j > 0 {
+                    v += cover[(j - 1) * (nx + 1) + i];
+                }
+                if i > 0 && j > 0 {
+                    v -= cover[(j - 1) * (nx + 1) + i - 1];
+                }
+                cover[j * (nx + 1) + i] = v;
+            }
+        }
+        let roomy = |c: usize| cover[(c / nx) * (nx + 1) + c % nx] > 0;
+        // Of those, the ones connected to the top edge or the right end.
+        let mut open = vec![false; nx * ny];
+        let mut stack: Vec<usize> = Vec::new();
+        for i in 0..nx {
+            stack.push((ny - 1) * nx + i);
+        }
+        for j in 0..ny {
+            stack.push(j * nx + nx - 1);
+        }
+        while let Some(c) = stack.pop() {
+            if open[c] || !roomy(c) {
+                continue;
+            }
+            open[c] = true;
+            let (i, j) = (c % nx, c / nx);
+            if i > 0 {
+                stack.push(c - 1);
+            }
+            if i + 1 < nx {
+                stack.push(c + 1);
+            }
+            if j > 0 {
+                stack.push(c - nx);
+            }
+            if j + 1 < ny {
+                stack.push(c + nx);
+            }
+        }
+        let mut area = 0.0;
+        for j in 0..ny {
+            let h = (self.width - j as f64 * CELL).min(CELL);
+            for i in 0..nx {
+                if open[j * nx + i] {
+                    area += h * (used_length - i as f64 * CELL).min(CELL);
+                }
             }
         }
         area

@@ -403,26 +403,30 @@ fn fillers_go_into_free_space_only() {
 }
 
 #[test]
-fn free_space_at_the_right_end_counts_less_than_a_hole() {
+fn free_space_open_to_the_top_or_right_counts_a_hole_does_not() {
     use nest_core::geom::{Demand, Part, Placement, Pt, Shape, Transform};
     let rect = |w: f64, h: f64| Shape::new(vec![Pt::new(0.0, 0.0), Pt::new(w, 0.0), Pt::new(w, h), Pt::new(0.0, h)], vec![]);
     let part = |name: &str, shape: Shape| Demand { part: Part { name: name.into(), source: "x.dxf".into(), shape, ..Default::default() }, qty: 1, filler: false };
-    let demands = vec![part("long", rect(1000.0, 700.0)), part("short", rect(500.0, 700.0))];
+    let demands = vec![part("long", rect(1000.0, 700.0)), part("short", rect(500.0, 700.0)), part("cap", rect(1000.0, 150.0))];
     let at = |i: usize, x: f64, y: f64| Placement { part: i, transform: Transform { rotation_deg: 0.0, translation: Pt::new(x, y) } };
     let p = NestParams { width: 1560.0, min_strip: 150.0, strip_ratio: 2.0, ..Default::default() };
-    // Short part flush left: 500 x 700 mm free at the right end, 160 mm strip on top.
-    let flush = vec![at(0, 0.0, 0.0), at(1, 0.0, 700.0)];
-    // Short part flush right: the same 500 x 700 mm is a hole at the left.
-    let hole = vec![at(0, 0.0, 0.0), at(1, 500.0, 700.0)];
-    let pocket = p.right_pocket(&demands, &flush, 1000.0);
-    assert!((pocket - 500.0 * 700.0).abs() < 1.0, "{pocket}");
-    assert_eq!(p.right_pocket(&demands, &hole, 1000.0), 0.0);
+    let free = |pl: &[Placement]| p.reusable_free(&demands, pl, 1000.0);
+    let near = |a: f64, b: f64| (a - b).abs() <= 0.02 * b.max(1.0);
+    // A long part, a short one on it and a cap on top. Short part flush left: the 500 x 700 mm
+    // beside it is open to the right end.
+    let flush = vec![at(0, 0.0, 0.0), at(1, 0.0, 710.0), at(2, 0.0, 1410.0)];
+    assert!(near(free(&flush), 500.0 * 700.0), "{}", free(&flush));
+    // Short part flush right: the same space is a hole between the parts and the sheet start.
+    let hole = vec![at(0, 0.0, 0.0), at(1, 500.0, 710.0), at(2, 0.0, 1410.0)];
+    assert_eq!(free(&hole), 0.0);
+    // Without the cap the space is open to the top edge, together with the strip above.
+    let notch = vec![at(0, 0.0, 0.0), at(1, 500.0, 710.0)];
+    assert!(near(free(&notch), 500.0 * 700.0 + 1000.0 * 150.0), "{}", free(&notch));
     let saved = |pl: &[Placement]| 1000.0 - p.consumed(&demands, pl, 1000.0);
-    assert!((saved(&flush) - (160.0 * 1000.0 + 500.0 * 700.0) / 1560.0 / 2.0).abs() < 0.01);
-    assert!((saved(&hole) - 160.0 * 1000.0 / 1560.0 / 2.0).abs() < 1e-9);
+    assert!((saved(&flush) - free(&flush) / 1560.0 / 2.0).abs() < 1e-9);
     // A notch shallower than 150 mm does not count.
-    let shallow = vec![at(0, 0.0, 0.0), at(1, 0.0, 700.0), at(1, 400.0, 700.0)];
-    assert_eq!(p.right_pocket(&demands, &shallow, 1000.0), 0.0);
+    let shallow = vec![at(0, 0.0, 0.0), at(1, 0.0, 710.0), at(1, 400.0, 710.0), at(2, 0.0, 1410.0)];
+    assert_eq!(free(&shallow), 0.0);
 }
 
 #[test]

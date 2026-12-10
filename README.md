@@ -146,8 +146,8 @@ contour and everything inside) and appear as `<name>_L` in the layout and the re
 | `--tilt-penalty` | 10 | a panel d° off a base angle costs this · d² mm of length; 0 = off |
 | `--panel-tolerance` | 3 | largest tilt of a panel off a base angle, degrees (ribs use the whole `--rotation-tolerance`) |
 | `--panel-axis` | long | panel grain: `long` (along the long axis) or `drawn` (drawing X axis) |
-| `--min-strip` | 150 | a free strip on top, or free space open to the right end, at least this wide, mm, is reusable; 0 = off |
-| `--strip-ratio` | 2 | fabric saved at the end is worth this many times the same area of free strip or space at the right end |
+| `--min-strip` | 150 | free space open to the top edge or the right end is reusable where a square this wide, mm, fits; 0 = off |
+| `--strip-ratio` | 2 | fabric saved at the end is worth this many times the same area of reusable free space |
 | `--fillers` | – | folder of filler parts for free space; may be repeated |
 | `--title` | – | job title (model, version, size, set, e.g. `tayran8 ver8.1 26.5 ribs`): sheet files `<title>_sheet<N>.dxf` and the title with the sheet number as large text on layer `TITLE` (blue, ACI 5) below each sheet; white is cut, green drawn with a marker, `SHEET` (grey) the sheet outline for reference |
 | `--outlines` | – | sheet DXF with traced contours and large name labels instead of the source drawings as blocks (for checking layouts) |
@@ -260,23 +260,25 @@ Each solver run keeps every feasible layout it found, and the one with the least
 penalty is used (a layout that fits the sheet length always wins over one that does not). The report
 shows per sheet how many panels are tilted and the largest tilt.
 
-### Free strip on top and free space at the right end
+### Reusable free space: open to the top edge or the right end
 
-A free band along the top of a sheet, at least `--min-strip` wide (150 mm), takes other parts later,
-so it is not counted as waste. So is free space open to the right end of the layout: wherever the
-parts end at least `--min-strip` short of the used length, over a stretch at least `--min-strip`
-tall (a bottom band or a pocket left by a short part; the laser cut follows the parts there). A hole
-between parts is waste. Free fabric is worth less than fabric saved at the end of the sheet, though:
-`--strip-ratio` k (default 2) says that a metre of length saved is worth k metres of the same width
-of free fabric. A sheet then consumes `used length − (strip · used length + space at the right end) / (k · width)`.
-Among the layouts the solver finds, the one consuming least (plus the tilt penalty) is used, so of two
-equally long layouts the one with its free space at the right end, not in holes, wins.
+Free fabric that is open to the top edge of the sheet or to the right end of the layout takes parts
+of other jobs later (the laser cut follows the parts there), so it is not counted as waste: a band
+along the top, a pocket left by a short part at a row end, the space above a short row along the
+top. It counts only where a `--min-strip` × `--min-strip` square fits (150 mm), and only if it is
+connected to the top edge or the right end through such room: a hole among the parts, or a narrow
+gap leading to one, is waste. Free fabric is worth less than fabric saved at the end of the sheet,
+though: `--strip-ratio` k (default 2) says that a metre of length saved is worth k metres of the
+same width of free fabric. A sheet then consumes `used length − reusable free area / (k · width)`
+(measured on a 10 mm grid). Among the layouts found, the one consuming least (plus the tilt
+penalty) is used, so of two equally long layouts the one with its free space at the top or the
+right end, not in holes, wins.
 
 When all sheets are made, every sheet with spare length is nested again into narrower strips
 (leaving 150 mm, the most the parts allow, and halfway between), and the variant consuming least
 (tilt penalty included) is kept. The report shows the strip per sheet and the total
-"Fabric consumed"; `sweep_summary.py` ranks runs by it. The report also shows the free area at the
-right end per sheet.
+"Fabric consumed"; `sweep_summary.py` ranks runs by it. The report also shows the reusable free
+area per sheet.
 
 ### Final compaction
 
